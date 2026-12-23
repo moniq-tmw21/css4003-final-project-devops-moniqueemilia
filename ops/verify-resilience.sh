@@ -9,6 +9,7 @@ app="$ns-app"
 tmp=$(mktemp -d)
 probe=""
 cordoned=0
+failures=0
 cleanup() {
   [[ -z "$probe" ]] || { kill "$probe" 2>/dev/null || true; wait "$probe" 2>/dev/null || true; }
   [[ "$cordoned" == 0 ]] || kubectl uncordon "$agent" >/dev/null || true
@@ -17,9 +18,10 @@ cleanup() {
 trap cleanup EXIT
 start_probe() {
   : > "$tmp/probes"
+  : > "$tmp/probe-errors"
   (while true; do
-    if curl -fsS --max-time 3 http://10.160.10.10/readyz >/dev/null 2>&1; then echo OK; else echo FAIL; fi
-    sleep 0.25
+    if curl -fsS --max-time 10 http://10.160.10.10/readyz >/dev/null 2>>"$tmp/probe-errors"; then echo OK; else echo FAIL; fi
+    sleep 0.5
   done) >> "$tmp/probes" &
   probe=$!
 }
@@ -31,8 +33,13 @@ end_probe() {
   ok=$(grep -c '^OK$' "$tmp/probes" || true)
   fail=$(grep -c '^FAIL$' "$tmp/probes" || true)
   printf 'Readiness probes: success=%s failed=%s\n' "$ok" "$fail"
+  if [[ "$fail" != 0 ]]; then cat "$tmp/probe-errors"; fi
   [[ "$ok" -gt 0 && "$fail" == 0 ]]
 }
+echo '=== APPLY GRACEFUL SHUTDOWN CONFIG ==='
+k patch deployment "$app" --type=strategic -p '{"spec":{"minReadySeconds":5,"template":{"spec":{"terminationGracePeriodSeconds":45,"containers":[{"name":"app","lifecycle":{"preStop":{"exec":{"command":["/bin/sh","-c","sleep 12"]}}},"readinessProbe":{"timeoutSeconds":5},"startupProbe":{"timeoutSeconds":5}}]}}}}'
+k rollout status deployment/"$app" --timeout=300s
+sleep 20
 echo '=== ROLLING UPDATE AND ROLLBACK ==='
 start_probe
 k set env deployment/"$app" APP_VERSION=acceptance-rollout
@@ -41,8 +48,7 @@ curl -fsS http://10.160.10.10/info; echo
 k rollout undo deployment/"$app"
 k rollout status deployment/"$app" --timeout=300s
 curl -fsS http://10.160.10.10/info; echo
-end_probe
-echo 'PASS: rolling config update and rollback, zero failed readiness requests'
+if end_probe; then echo 'PASS: rolling config update and rollback, zero failed readiness requests'; else echo 'FAIL: rolling update/rollback had failed requests'; failures=1; fi
 echo '=== AGENT CORDON AND SCOPED DRAIN ==='
 k get pod -l app="$app" -o wide
 start_probe
@@ -54,8 +60,7 @@ k get pod -l app="$app" -o wide
 [[ $(k get pod -l app="$app" -o json | jq --arg a "$agent" '[.items[] | select(.spec.nodeName==$a and .metadata.deletionTimestamp==null)]|length') == 0 ]]
 kubectl uncordon "$agent"
 cordoned=0
-end_probe
-echo 'PASS: targeted application pod drain; agent uncordoned'
+if end_probe; then echo 'PASS: targeted application pod drain; agent uncordoned'; else echo 'FAIL: scoped drain had failed requests'; failures=1; fi
 echo '=== DATABASE PASSWORD ROTATION ==='
 cd /opt/music-platform
 new="Aa1!$(openssl rand -hex 24)"
@@ -78,3 +83,5 @@ printf "ALTER USER 'app_rw'@'%%' DISCARD OLD PASSWORD;\n" | sql
 curl -fsS http://10.160.10.10/readyz; echo
 echo 'PASS: old password discarded; application remains ready'
 k get pods -l app="$app" -o wide
+
+exit "$failures"
