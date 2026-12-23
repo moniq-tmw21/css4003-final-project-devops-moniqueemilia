@@ -1,0 +1,46 @@
+name: cd
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'staging' }}
+    env:
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      SERVER_ID: ${{ vars.SERVER_ID }}
+      FILES_BUCKET: ${{ vars.FILES_BUCKET }}
+      BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build immutable image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$AWS_SESSION_TOKEN"
+          registry="${ECR_REPOSITORY%%/*}"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker build -t "$ECR_REPOSITORY:$GITHUB_SHA" .
+          docker push "$ECR_REPOSITORY:$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            docker tag "$ECR_REPOSITORY:$GITHUB_SHA" "$ECR_REPOSITORY:$GITHUB_REF_NAME"
+            docker push "$ECR_REPOSITORY:$GITHUB_REF_NAME"
+          fi
+      - name: Deploy via SSM
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only use an instance belonging to this project.
+          name=$(aws ec2 describe-instances --instance-ids "$SERVER_ID" --query "Reservations[0].Instances[0].Tags[?Key=='Name'].Value|[0]" --output text)
+          [[ "$name" == dv-tumewu-moniqueemil-7242-k3s-server ]]
+          cmd="cd /opt/music-platform && git fetch origin && git checkout $GITHUB_SHA && bash ops/deploy.sh $ECR_REPOSITORY:$GITHUB_SHA $FILES_BUCKET $BACKUP_BUCKET"
+          params=$(jq -nc --arg cmd "$cmd" '{commands:[$cmd]}')
+          id=$(aws ssm send-command --instance-ids "$SERVER_ID" --document-name AWS-RunShellScript --parameters "$params" --query Command.CommandId --output text)
+          aws ssm wait command-executed --command-id "$id" --instance-id "$SERVER_ID"

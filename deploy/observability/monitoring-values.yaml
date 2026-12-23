@@ -1,0 +1,40 @@
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    resources:
+      requests: {cpu: 150m, memory: 350Mi}
+      limits: {memory: 1000Mi}
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: {storage: 2Gi}
+grafana:
+  admin:
+    existingSecret: dv-tumewu-moniqueemil-7242-secrets
+    userKey: grafana-user
+    passwordKey: GF_SECURITY_ADMIN_PASSWORD
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    size: 1Gi
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+alertmanager:
+  enabled: true
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

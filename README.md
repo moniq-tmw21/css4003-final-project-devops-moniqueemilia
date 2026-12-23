@@ -35,3 +35,19 @@ Read the variant in `variant.json`. Evidence collected locally is under `evidenc
 ## Troubleshooting
 
 On the server via SSM: `sudo journalctl -u k3s --no-pager -n 100`, `sudo k3s kubectl get nodes -o wide`, `sudo k3s kubectl get pods -A`, `sudo ss -lntp`, `curl -f http://127.0.0.1/healthz`.
+
+## Kubernetes deployment
+
+After the Terraform apply and k3s bootstrap, invoke deployment on the server using SSM. Set IMAGE to an existing immutable ECR SHA-tagged image, and supply the two bucket outputs. Clone the repository at the verified release into /opt/music-platform on the server first.
+
+```bash
+sudo bash ops/deploy.sh "$IMAGE" "$FILES_BUCKET" "$BACKUP_BUCKET"
+sudo bash ops/observability.sh
+sudo kubectl -n dv-tumewu-moniqueemil-7242 get deploy,sts,pods,svc,ingress,hpa,cronjob,pvc
+```
+
+The CD workflow requires short-lived AWS Academy session credentials as GitHub Environment secrets, refreshed per session, and the server ID, repository URI and bucket names as environment variables. Configure prod approval in GitHub separately. Do not use permanent keys. Rollback: `sudo kubectl -n dv-tumewu-moniqueemil-7242 rollout undo deployment/dv-tumewu-moniqueemil-7242-app`.
+
+Grafana access should use SSM port forwarding instead of a public exposed port. Query Loki for a request using `{namespace="dv-tumewu-moniqueemil-7242"} |= "REQUEST_ID"`. Prometheus alerts: >1% errors, >0.6 s p95, and database down. Scheduled backups: 02:43 UTC daily, S3 retains seven days.
+
+Four design records are in `docs/adr/`. The proposed infrastructure uses two t3.medium nodes and one t3.micro edge VM; validate the calculator estimate against current rates before provisioning. This design does not provide database or control-plane HA. Not all acceptance criteria are verified: no cloud runtime evidence, registry push, release approval, node/restore/rotation drills, demo recording or final tag yet.
