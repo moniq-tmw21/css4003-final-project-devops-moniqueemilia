@@ -20,16 +20,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: docker build -t rehearsal-ci:${{ github.sha }} .
-      - uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          image-ref: rehearsal-ci:${{ github.sha }}
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-      - uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          scan-type: config
-          scan-ref: .
-          severity: HIGH,CRITICAL
-          exit-code: "1"
+      - name: Trivy image vulnerability gate (official container)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker save rehearsal-ci:${{ github.sha }} -o "$RUNNER_TEMP/rehearsal-image.tar"
+          docker run --rm -v "$RUNNER_TEMP/rehearsal-image.tar:/scan/image.tar:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0 image --input /scan/image.tar \
+            --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+      - name: Trivy infrastructure configuration gate
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0 config /work \
+            --severity HIGH,CRITICAL --exit-code 1
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
       - run: terraform -chdir=terraform fmt -recursive && terraform -chdir=terraform init -backend=false && terraform -chdir=terraform validate
