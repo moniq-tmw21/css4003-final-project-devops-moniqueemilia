@@ -184,27 +184,40 @@ resource "aws_ecr_repository" "app" {
   image_tag_mutability = "IMMUTABLE"
   image_scanning_configuration { scan_on_push = true }
 }
-resource "aws_s3_bucket" "storage" {
+# Learner Lab SCP denies GetBucketObjectLockConfiguration even for ordinary buckets.
+# Manage only bucket creation/tagging with the CLI; AWS provider manages settings below.
+# Destruction intentionally never deletes user data.
+resource "terraform_data" "storage" {
   for_each = local.names
-  bucket = "${local.prefix}-${each.key}-${data.aws_caller_identity.current.account_id}"
+  input = "${local.prefix}-${each.key}-${data.aws_caller_identity.current.account_id}"
+  triggers_replace = ["${local.prefix}-${each.key}-${data.aws_caller_identity.current.account_id}"]
+  provisioner "local-exec" {
+    command = "bash '${path.module}/ensure-bucket.sh'"
+    environment = {
+      BUCKET = self.input
+      PROJECT = local.prefix
+      EXPECTED_ACCOUNT = data.aws_caller_identity.current.account_id
+      AWS_DEFAULT_REGION = "us-east-1"
+    }
+  }
 }
 resource "aws_s3_bucket_public_access_block" "storage" {
-  for_each = aws_s3_bucket.storage
-  bucket = each.value.id
+  for_each = terraform_data.storage
+  bucket = each.value.output
   block_public_acls = true
   block_public_policy = true
   ignore_public_acls = true
   restrict_public_buckets = true
 }
 resource "aws_s3_bucket_server_side_encryption_configuration" "storage" {
-  for_each = aws_s3_bucket.storage
-  bucket = each.value.id
+  for_each = terraform_data.storage
+  bucket = each.value.output
   rule {
     apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
   }
 }
 resource "aws_s3_bucket_lifecycle_configuration" "backup" {
-  bucket = aws_s3_bucket.storage["backups"].id
+  bucket = terraform_data.storage["backups"].output
   rule {
     id = "expire-after-seven-days"
     status = "Enabled"
@@ -222,5 +235,5 @@ output "url" { value = "http://${aws_instance.edge.public_ip}" }
 output "server_id" { value = aws_instance.nodes["server"].id }
 output "agent_id" { value = aws_instance.nodes["agent"].id }
 output "ecr" { value = aws_ecr_repository.app.repository_url }
-output "files_bucket" { value = aws_s3_bucket.storage["files"].bucket }
-output "backup_bucket" { value = aws_s3_bucket.storage["backups"].bucket }
+output "files_bucket" { value = terraform_data.storage["files"].output }
+output "backup_bucket" { value = terraform_data.storage["backups"].output }
