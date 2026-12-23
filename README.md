@@ -1,6 +1,6 @@
 # Music Rehearsal Rooms | CSS4003 DevOps 2
 
-Monique Emilia Tumewu — ENG-2. Academic AWS Academy deployment, in progress.
+Monique Emilia Tumewu — S26078852 — ENG-2. Academic AWS Academy deployment.
 
 Music rehearsal rooms are stored as items, including their equipment and booking notes. The API offers CRUD and file attachments, health/readiness endpoints and Prometheus metrics.
 
@@ -19,7 +19,7 @@ API documentation: http://localhost:8000/docs. Never commit .env. Run `python -m
 
 Two private k3s EC2 instances in a dedicated VPC (10.160.0.0/16); a small public edge VM provides HTTP ingress and NAT. SSM replaces public SSH. MySQL is self-hosted, no public listener. S3 stores files and backups; ECR stores immutable images. Secrets are generated in SSM SecureString, outside Terraform state.
 
-Deployment is **not yet verified**. Use only AWS Academy credentials with remaining budget. Do not reset the lab or modify other project resources.
+Cloud deployment, Terraform convergence, and runtime health have been verified in the Learner Lab. Use only AWS Academy credentials with remaining budget. Do not reset the lab or modify other project resources.
 
 ```bash
 bash ops/prepare-secrets.sh
@@ -30,7 +30,7 @@ terraform plan -var=lab_confirmed=true -out=project.tfplan
 terraform apply project.tfplan
 ```
 
-Read the variant in `variant.json`. Evidence collected locally is under `evidence/`. Full acceptance testing, deployment and operational instructions remain in progress.
+Read the variant in `variant.json`. Evidence collected locally is under `evidence/`. See the verification summary below; release and submission checks remain pending.
 
 ## Troubleshooting
 
@@ -50,4 +50,37 @@ The CD workflow requires short-lived AWS Academy session credentials as GitHub E
 
 Grafana access should use SSM port forwarding instead of a public exposed port. Query Loki for a request using `{namespace="dv-tumewu-moniqueemil-7242"} |= "REQUEST_ID"`. Prometheus alerts: >1% errors, >0.6 s p95, and database down. Scheduled backups: 02:43 UTC daily, S3 retains seven days.
 
-Four design records are in `docs/adr/`. The proposed infrastructure uses two t3.medium nodes and one t3.micro edge VM; validate the calculator estimate against current rates before provisioning. This design does not provide database or control-plane HA. Not all acceptance criteria are verified: no cloud runtime evidence, registry push, release approval, node/restore/rotation drills, demo recording or final tag yet.
+Four design records are in `docs/adr/`. The infrastructure uses two t3.medium nodes and one t3.micro edge VM. This design does not provide database or control-plane HA.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[HTTP client] --> E[Public edge / NAT]
+  subgraph VPC[Dedicated VPC]
+    E --> K[Private k3s server + agent]
+    K --> A[App replicas / HPA]
+    A --> M[MySQL StatefulSet / PVC]
+    K --> O[Prometheus / Grafana / Loki / Alloy]
+  end
+  A --> S[S3 files]
+  M --> B[S3 backups]
+  G[GitHub Actions] --> R[ECR]
+  G --> T[SSM deployment]
+  T --> K
+  R --> K
+```
+
+## Verified runtime evidence
+
+- Terraform: no changes after apply and security-group hardening.
+- k3s: two Ready private nodes; MySQL StatefulSet and PVC bound; app replicas distributed across nodes.
+- HPA: scaled from two to four replicas at a 60% CPU target; 55,596 successful load requests and three errors.
+- Rolling update and rollback repeat: 167 successful probes, zero failures; scoped agent evacuation: 31 successful probes, zero failures.
+- Backup: manual scheduled-job equivalent completed; gzip verified; isolated restore recovered the deleted test row (1 → 0 → 1).
+- Password policy enforced; least-privilege negative tests passed; SSM password rotation verified.
+- Loki matched request ID `music-app-check-1798042521`; Prometheus DB alert deliberately fired through an exporter test and recovered.
+- Security: blocked Trivy run [51383909284](https://github.com/moniq-tmw21/css4003-final-project-devops-moniqueemilia/actions/runs/51383909284), corrected image and scoped IaC exceptions documented in `docs/SECURITY-EXCEPTIONS.md`.
+- Hardened SHA image `5fa35b9c3cb8543f3085173761bf9f521529a40c` was pushed and deployed; health/readiness passed.
+
+Release workflow execution, final tag, complete Git workflow history, demo recording, and destructive reproducibility drill are not yet evidenced. Never destroy the shared lab or another project's resources.
