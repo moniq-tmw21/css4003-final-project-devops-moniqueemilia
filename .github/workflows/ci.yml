@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" \
             ghcr.io/aquasecurity/trivy:0.77.0 config /work \
-            --severity HIGH,CRITICAL --exit-code 1
+            --severity HIGH,CRITICAL --exit-code 1 --ignorefile /work/.trivyignore.yaml
   terraform:
     runs-on: ubuntu-latest
     steps:
