@@ -12,6 +12,10 @@ registry=${1%%/*}
 token=$(aws ecr get-login-password)
 kubectl -n "$ns" create secret docker-registry "$ns-ecr" --docker-server="$registry" --docker-username=AWS --docker-password="$token" --dry-run=client -o yaml | kubectl apply -f -
 unset token
-sed -e "s@APP_IMAGE_PLACEHOLDER@$1@g" -e "s@FILES_BUCKET_PLACEHOLDER@$2@g" -e "s@BACKUP_BUCKET_PLACEHOLDER@$3@g" k8s/platform.yaml | kubectl apply -f -
+sha=$(git rev-parse HEAD)
+tag=${1##*:}
+version="$tag"
+[[ "$tag" != "$sha" ]] || version="sha-${sha:0:12}"
+sed -e "s@APP_VERSION_PLACEHOLDER@$version@g" -e "s@GIT_SHA_PLACEHOLDER@$sha@g" -e "s@APP_IMAGE_PLACEHOLDER@$1@g" -e "s@FILES_BUCKET_PLACEHOLDER@$2@g" -e "s@BACKUP_BUCKET_PLACEHOLDER@$3@g" k8s/platform.yaml | kubectl apply -f -
 kubectl -n "$ns" rollout status statefulset/"$ns-mysql" --timeout=600s
 kubectl -n "$ns" rollout status deployment/"$ns-app" --timeout=600s
