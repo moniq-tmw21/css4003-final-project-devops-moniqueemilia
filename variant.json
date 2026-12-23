@@ -1,0 +1,19 @@
+{
+  "student": "Monique Emilia Tumewu",
+  "student_id": "S26078852",
+  "section": "ENG-2",
+  "theme": "Music rehearsal rooms",
+  "resource_prefix": "dv-tumewu-moniqueemil-7242",
+  "vpc_cidr": "10.160.0.0/16",
+  "db_engine": "mysql",
+  "clickhouse_required": false,
+  "cluster": "k3s-2-nodes",
+  "logging_stack": "loki-alloy",
+  "password_min_length": 15,
+  "password_require_symbol": true,
+  "hpa_cpu_target": 60,
+  "alert_error_rate_pct": 1,
+  "alert_p95_ms": 600,
+  "backup_cron_utc": "43 2 * * *",
+  "backup_retention_days": 7
+}

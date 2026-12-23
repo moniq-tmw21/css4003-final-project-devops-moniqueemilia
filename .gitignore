@@ -18,3 +18,8 @@ data/
 # keys
 *.pem
 *.key
+*.tfplan
+.env.*
+!.env.example
+*.kubeconfig
+evidence/private/

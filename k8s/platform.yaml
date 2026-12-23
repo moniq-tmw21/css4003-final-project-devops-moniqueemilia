@@ -1,0 +1,486 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-tumewu-moniqueemil-7242-mysql-init
+  namespace: dv-tumewu-moniqueemil-7242
+data:
+  01-schema.sql: "CREATE DATABASE IF NOT EXISTS campus;\nUSE campus;\nCREATE TABLE\
+    \ IF NOT EXISTS items (\n  id INT PRIMARY KEY AUTO_INCREMENT,\n  title VARCHAR(200)\
+    \ NOT NULL,\n  description TEXT NOT NULL,\n  created_at DATETIME NOT NULL,\n \
+    \ attachment_key VARCHAR(300),\n  attachment_name VARCHAR(200),\n  attachment_type\
+    \ VARCHAR(100)\n);\n"
+  02-roles.sh: "#!/bin/bash\nset -euo pipefail\n# Run inside the MySQL container at\
+    \ first startup (passwords generated with safe alphabet).\nfor value in \"$MYSQL_PASSWORD\"\
+    \ \"$ADMIN_PASSWORD\" \"$RO_PASSWORD\" \"$METRICS_PASSWORD\"; do\n  [[ \"$value\"\
+    \ =~ ^[a-zA-Z0-9!]+$ && ${#value} -ge 15 ]] || { echo \"Invalid generated password\"\
+    \ >&2; exit 1; }\ndone\nexport MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\"\nmysql -uroot\
+    \ <<SQL\nINSTALL COMPONENT 'file://component_validate_password';\nSET PERSIST\
+    \ validate_password.length = 15;\nSET PERSIST validate_password.policy = 'MEDIUM';\n\
+    SET PERSIST validate_password.special_char_count = 1;\nCREATE USER IF NOT EXISTS\
+    \ 'admin'@'%' IDENTIFIED BY '$ADMIN_PASSWORD';\nCREATE USER IF NOT EXISTS 'app_ro'@'%'\
+    \ IDENTIFIED BY '$RO_PASSWORD';\nGRANT ALL PRIVILEGES ON campus.* TO 'admin'@'%';\n\
+    REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'app_rw'@'%';\nGRANT SELECT, INSERT,\
+    \ UPDATE, DELETE ON campus.* TO 'app_rw'@'%';\nGRANT SELECT ON campus.* TO 'app_ro'@'%';\n\
+    CREATE USER IF NOT EXISTS 'metrics'@'%' IDENTIFIED BY '$METRICS_PASSWORD' WITH\
+    \ MAX_USER_CONNECTIONS 3;\nGRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO\
+    \ 'metrics'@'%';\nSQL\nunset MYSQL_PWD\n"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-tumewu-moniqueemil-7242-mysql
+  namespace: dv-tumewu-moniqueemil-7242
+  labels: &id001
+    app: dv-tumewu-moniqueemil-7242-mysql
+spec:
+  selector: *id001
+  ports:
+  - name: mysql
+    port: 3306
+    targetPort: 3306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-tumewu-moniqueemil-7242-mysql
+  namespace: dv-tumewu-moniqueemil-7242
+spec:
+  serviceName: dv-tumewu-moniqueemil-7242-mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dv-tumewu-moniqueemil-7242-mysql
+  template:
+    metadata:
+      labels:
+        app: dv-tumewu-moniqueemil-7242-mysql
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: dv-tumewu-moniqueemil-7242-server
+      containers:
+      - name: mysql
+        image: mysql:8.4.6
+        ports:
+        - containerPort: 3306
+          name: mysql
+        env:
+        - name: MYSQL_DATABASE
+          value: campus
+        - name: MYSQL_USER
+          value: app_rw
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: DB_PASSWORD
+        - name: MYSQL_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: MYSQL_ROOT_PASSWORD
+        - name: ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: ADMIN_PASSWORD
+        - name: RO_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: RO_PASSWORD
+        - name: METRICS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: METRICS_PASSWORD
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/mysql
+        - name: init
+          mountPath: /docker-entrypoint-initdb.d
+        - name: tmp
+          mountPath: /tmp
+        - name: socket
+          mountPath: /var/run/mysqld
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - MYSQL_PWD="$MYSQL_PASSWORD" mysql -h127.0.0.1 -uapp_rw campus -e "SELECT
+              COUNT(*) FROM items"
+          periodSeconds: 10
+        startupProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - MYSQL_PWD="$MYSQL_PASSWORD" mysql -h127.0.0.1 -uapp_rw campus -e "SELECT
+              COUNT(*) FROM items"
+          periodSeconds: 5
+          failureThreshold: 60
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsUser: 0
+          readOnlyRootFilesystem: true
+      volumes:
+      - name: init
+        configMap:
+          name: dv-tumewu-moniqueemil-7242-mysql-init
+          defaultMode: 493
+      - name: tmp
+        emptyDir: {}
+      - name: socket
+        emptyDir: {}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: local-path
+      resources:
+        requests:
+          storage: 8Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-tumewu-moniqueemil-7242-app-config
+  namespace: dv-tumewu-moniqueemil-7242
+data:
+  APP_NAME: Music rehearsal rooms
+  APP_OWNER: Monique Emilia Tumewu (ENG-2)
+  PASSWORD_MIN_LENGTH: '15'
+  DB_URL: mysql+pymysql://app_rw:${DB_PASSWORD}@dv-tumewu-moniqueemil-7242-mysql:3306/campus
+  STORAGE_BACKEND: s3
+  BUCKET: FILES_BUCKET_PLACEHOLDER
+  AWS_DEFAULT_REGION: us-east-1
+  LOG_FORMAT: json
+  APP_VERSION: APP_VERSION_PLACEHOLDER
+  GIT_SHA: GIT_SHA_PLACEHOLDER
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-tumewu-moniqueemil-7242-app
+  namespace: dv-tumewu-moniqueemil-7242
+  labels: &id001
+    app: dv-tumewu-moniqueemil-7242-app
+spec:
+  selector: *id001
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-tumewu-moniqueemil-7242-app
+  namespace: dv-tumewu-moniqueemil-7242
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app: dv-tumewu-moniqueemil-7242-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: dv-tumewu-moniqueemil-7242-app
+    spec:
+      terminationGracePeriodSeconds: 45
+      imagePullSecrets:
+      - name: dv-tumewu-moniqueemil-7242-ecr
+      containers:
+      - name: app
+        image: APP_IMAGE_PLACEHOLDER
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        envFrom:
+        - configMapRef:
+            name: dv-tumewu-moniqueemil-7242-app-config
+        env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: DB_PASSWORD
+        - name: SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: dv-tumewu-moniqueemil-7242-secrets
+              key: SECRET_KEY
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 350Mi
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - /bin/sh
+              - -c
+              - sleep 12
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8000
+          timeoutSeconds: 5
+          periodSeconds: 5
+        startupProbe:
+          httpGet:
+            path: /readyz
+            port: 8000
+          timeoutSeconds: 5
+          periodSeconds: 5
+          failureThreshold: 60
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: dv-tumewu-moniqueemil-7242-app
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      automountServiceAccountToken: false
+      volumes:
+      - name: tmp
+        emptyDir: {}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: dv-tumewu-moniqueemil-7242-app
+  namespace: dv-tumewu-moniqueemil-7242
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: dv-tumewu-moniqueemil-7242-app
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 60
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dv-tumewu-moniqueemil-7242-app
+  namespace: dv-tumewu-moniqueemil-7242
+spec:
+  ingressClassName: traefik
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: dv-tumewu-moniqueemil-7242-app
+            port:
+              number: 8000
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dv-tumewu-moniqueemil-7242-backup
+  namespace: dv-tumewu-moniqueemil-7242
+spec:
+  schedule: 43 2 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          volumes:
+          - name: backup
+            emptyDir: {}
+          - name: tmp
+            emptyDir: {}
+          initContainers:
+          - name: dump
+            image: mysql:8.4.6
+            env:
+            - name: MYSQL_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: dv-tumewu-moniqueemil-7242-secrets
+                  key: RO_PASSWORD
+            - name: HOME
+              value: /tmp
+            command:
+            - bash
+            - -ec
+            - set -o pipefail; mysqldump -h dv-tumewu-moniqueemil-7242-mysql -uapp_ro
+              --skip-triggers --set-gtid-purged=OFF --single-transaction --no-tablespaces
+              --databases campus | gzip > /backup/campus.sql.gz; gzip -t /backup/campus.sql.gz
+            volumeMounts:
+            - name: backup
+              mountPath: /backup
+            - name: tmp
+              mountPath: /tmp
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+          containers:
+          - name: upload
+            image: public.ecr.aws/aws-cli/aws-cli:2.27.0
+            env:
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: HOME
+              value: /tmp
+            command:
+            - /bin/sh
+            - -ec
+            - aws s3 cp /backup/campus.sql.gz s3://BACKUP_BUCKET_PLACEHOLDER/campus-$(date
+              -u +%Y%m%dT%H%M%SZ).sql.gz --only-show-errors
+            volumeMounts:
+            - name: backup
+              mountPath: /backup
+            - name: tmp
+              mountPath: /tmp
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            fsGroup: 10001
+          automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-tumewu-moniqueemil-7242-mysql-exporter
+  namespace: dv-tumewu-moniqueemil-7242
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dv-tumewu-moniqueemil-7242-mysql-exporter
+  template:
+    metadata:
+      labels:
+        app: dv-tumewu-moniqueemil-7242-mysql-exporter
+    spec:
+      containers:
+      - name: exporter
+        image: prom/mysqld-exporter:v0.17.2
+        args:
+        - --config.my-cnf=/secret/exporter.cnf
+        - --mysqld.address=dv-tumewu-moniqueemil-7242-mysql:3306
+        ports:
+        - name: metrics
+          containerPort: 9104
+        volumeMounts:
+        - mountPath: /secret
+          name: config
+          readOnly: true
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 96Mi
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: config
+        secret:
+          secretName: dv-tumewu-moniqueemil-7242-secrets
+          items:
+          - key: exporter.cnf
+            path: exporter.cnf
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-tumewu-moniqueemil-7242-mysql-exporter
+  namespace: dv-tumewu-moniqueemil-7242
+  labels:
+    app: dv-tumewu-moniqueemil-7242-mysql-exporter
+spec:
+  selector:
+    app: dv-tumewu-moniqueemil-7242-mysql-exporter
+  ports:
+  - name: metrics
+    port: 9104
+    targetPort: 9104

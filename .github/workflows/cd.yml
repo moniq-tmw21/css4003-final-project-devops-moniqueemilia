@@ -1,0 +1,63 @@
+name: cd
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'staging' }}
+    env:
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      SERVER_ID: ${{ vars.SERVER_ID }}
+      FILES_BUCKET: ${{ vars.FILES_BUCKET }}
+      BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build immutable image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$AWS_SESSION_TOKEN"
+          registry="${ECR_REPOSITORY%%/*}"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          name=${ECR_REPOSITORY#*/}
+          if aws ecr describe-images --repository-name "$name" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            docker pull "$ECR_REPOSITORY:$GITHUB_SHA"
+          else
+            docker build -t "$ECR_REPOSITORY:$GITHUB_SHA" .
+            docker push "$ECR_REPOSITORY:$GITHUB_SHA"
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            docker tag "$ECR_REPOSITORY:$GITHUB_SHA" "$ECR_REPOSITORY:$GITHUB_REF_NAME"
+            if ! aws ecr describe-images --repository-name "$name" --image-ids imageTag="$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              docker push "$ECR_REPOSITORY:$GITHUB_REF_NAME"
+            fi
+          fi
+      - name: Deploy via SSM
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only use an instance belonging to this project.
+          name=$(aws ec2 describe-instances --instance-ids "$SERVER_ID" --query "Reservations[0].Instances[0].Tags[?Key=='Name'].Value|[0]" --output text)
+          [[ "$name" == dv-tumewu-moniqueemil-7242-k3s-server ]]
+          tag="$GITHUB_SHA"
+          [[ "$GITHUB_REF" != refs/tags/v* ]] || tag="$GITHUB_REF_NAME"
+          cmd="cd /opt/music-platform && git fetch origin && git checkout --detach $GITHUB_SHA && bash ops/deploy.sh $ECR_REPOSITORY:$tag $FILES_BUCKET $BACKUP_BUCKET"
+          params=$(jq -nc --arg cmd "$cmd" '{commands:[$cmd],executionTimeout:["1200"]}')
+          id=$(aws ssm send-command --instance-ids "$SERVER_ID" --document-name AWS-RunShellScript --parameters "$params" --query Command.CommandId --output text)
+          for attempt in $(seq 1 80); do
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER_ID" --query Status --output text 2>/dev/null || true)
+            case "$status" in
+              Success|Failed|TimedOut|Cancelled) break ;;
+            esac
+            sleep 15
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER_ID" --query '[Status,StandardOutputContent,StandardErrorContent]' --output json
+          [[ "$status" == Success ]]
