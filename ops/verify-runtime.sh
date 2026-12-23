@@ -68,9 +68,9 @@ curl -fsS http://127.0.0.1:19090/api/v1/rules | jq -r '.data.groups[].rules[] | 
 rid="music-check-$(date +%s)"
 curl -fsS -H "x-request-id: $rid" http://10.160.10.10/healthz; echo
 for i in $(seq 1 12); do
-  curl -fsSG http://127.0.0.1:13100/loki/api/v1/query_range --data-urlencode "query={namespace=\"$ns\"} |= \"$rid\"" --data-urlencode limit=10 > "$tmp/log.json"
-  if jq -e '.data.result|length>0' "$tmp/log.json" >/dev/null; then
-    jq -r '.data.result[].values[][1]' "$tmp/log.json"
+  curl -fsSG http://127.0.0.1:13100/loki/api/v1/query_range --data-urlencode "query={namespace=\"$ns\",container=\"app\"} |= \"$rid\"" --data-urlencode limit=10 > "$tmp/log.json"
+  if jq -e --arg rid "$rid" '[.data.result[].values[][1] | fromjson? | select(.request_id==$rid)] | length>0' "$tmp/log.json" >/dev/null; then
+    jq -r --arg rid "$rid" '.data.result[].values[][1] | fromjson? | select(.request_id==$rid)' "$tmp/log.json"
     echo "PASS: Loki request_id $rid"; exit 0
   fi
   sleep 5
