@@ -32,7 +32,7 @@ spec:
           labels: {severity: warning}
           annotations: {summary: "Application p95 latency exceeds 600 ms"}
         - alert: RehearsalDatabaseUnavailable
-          expr: min(db_up) == 0
+          expr: (min(db_up) == 0) or (min(mysql_up) == 0)
           for: 1m
           labels: {severity: critical}
           annotations: {summary: "MySQL readiness or metrics database check failed"}
