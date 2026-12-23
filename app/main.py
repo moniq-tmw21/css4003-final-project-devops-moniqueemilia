@@ -26,8 +26,8 @@ HOSTNAME = socket.gethostname()
 
 
 class ItemIn(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
-    description: str = Field(default="", max_length=5000)
+    title: str = Field(min_length=1, max_length=200, description="Rehearsal room name")
+    description: str = Field(default="", max_length=5000, description="Room capacity, equipment and rehearsal notes")
 
 
 class ItemOut(ItemIn):
@@ -65,7 +65,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db.create_schema()
+        if settings.db_engine == "sqlite":
+            db.create_schema()
         app.state.analytics = Analytics(settings.clickhouse_url, settings.app_owner)
         log.info("started", extra={"event": "startup"})
         log.info("db=%s storage=%s version=%s", settings.db_engine, settings.storage_backend, settings.app_version)
@@ -107,6 +108,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return (
             f"<!doctype html><title>{html.escape(settings.app_name)}</title>"
             f"<h1>{html.escape(settings.app_name)}</h1>"
+            "<p>Manage rehearsal rooms, instruments, and booking notes. "
+            "<a href='/docs'>Open API documentation</a>.</p>"
             f"<p>Owner: <b>{html.escape(settings.app_owner)}</b></p>"
             f"<p>Version {html.escape(settings.app_version)} · served by {html.escape(HOSTNAME)}</p>"
         )
