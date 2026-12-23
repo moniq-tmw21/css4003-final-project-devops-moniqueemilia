@@ -83,4 +83,9 @@ flowchart LR
 - Security: blocked Trivy run [51383909284](https://github.com/moniq-tmw21/css4003-final-project-devops-moniqueemilia/actions/runs/51383909284), corrected image and scoped IaC exceptions documented in `docs/SECURITY-EXCEPTIONS.md`.
 - Hardened SHA image `5fa35b9c3cb8543f3085173761bf9f521529a40c` was pushed and deployed; health/readiness passed.
 
-Release workflow execution, final tag, complete Git workflow history, demo recording, and destructive reproducibility drill are not yet evidenced. Never destroy the shared lab or another project's resources.
+## Releases and submission
+
+- Production [v1.0.0](https://github.com/moniq-tmw21/css4003-final-project-devops-moniqueemilia/releases/tag/v1.0.0), approved [deployment run 51390863825](https://github.com/moniq-tmw21/css4003-final-project-devops-moniqueemilia/actions/runs/51390863825) succeeded.
+- [Report source](REPORT_TEMPLATE.md) follows the official course template; the final PDF and captioned evidence walkthrough are submission assets. The video will be published on the final GitHub release when uploaded.
+- [Releases and demo assets](https://github.com/moniq-tmw21/css4003-final-project-devops-moniqueemilia/releases).
+- Known gaps: eight PRs distributed across time, full destructive reproducibility drill and some extra rubric screenshots remain unverified. Never destroy the shared lab or another project's resources.
