@@ -1,1 +1,3 @@
 69019cb701d17b5cc354bf5eb3bc23e26a45ca10:deploy/observability/monitoring-values.yaml:generic-api-key:18
+# Public negative test input with no symbol; never used as an authentication credential.
+fdf3b6c003349f6c0a07c41f43d6bc36296747c3:ops/verify-release.sh:generic-api-key:37
