@@ -51,7 +51,7 @@ resource "aws_subnet" "public" {
   vpc_id = aws_vpc.main.id
   cidr_block = "10.160.0.0/24"
   availability_zone = data.aws_availability_zones.available.names[0]
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false
   tags = { Name = "${local.prefix}-public" }
 }
 resource "aws_subnet" "private" {
@@ -101,10 +101,23 @@ resource "aws_security_group" "edge" {
     protocol = "-1"
     cidr_blocks = [aws_subnet.private.cidr_block]
   }
+  # Egress to private cluster services and dynamic package/registry/AWS HTTPS endpoints.
   egress {
     from_port = 0
     to_port = 0
     protocol = "-1"
+    cidr_blocks = [local.cidr]
+  }
+  egress {
+    from_port = 80
+    to_port = 80
+    protocol = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    from_port = 443
+    to_port = 443
+    protocol = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
@@ -124,10 +137,23 @@ resource "aws_security_group" "nodes" {
     protocol = "tcp"
     security_groups = [aws_security_group.edge.id]
   }
+  # Egress to private cluster services and dynamic package/registry/AWS HTTPS endpoints.
   egress {
     from_port = 0
     to_port = 0
     protocol = "-1"
+    cidr_blocks = [local.cidr]
+  }
+  egress {
+    from_port = 80
+    to_port = 80
+    protocol = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    from_port = 443
+    to_port = 443
+    protocol = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
